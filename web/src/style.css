@@ -372,7 +372,7 @@ legend { font-weight: 600; font-size: 13.5px; color: var(--muted); margin-bottom
   }
   .seat-left { justify-self: start; align-self: start; }
   .seat-right { justify-self: end; align-self: start; }
-  .seat-left .backs, .seat-right .backs, .seat-left .mini-hand, .seat-right .mini-hand { display: none; }
+  .seat-left .backs, .seat-right .backs { display: none; }
   .plate { font-size: 12.5px; padding: 3px 8px 3px 5px; }
 }
 @media (max-width: 380px) {
