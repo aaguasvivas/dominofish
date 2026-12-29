@@ -29,6 +29,7 @@ const app = {
   seenHistory: 0,
   selected: null,
   hint: null,
+  hintReply: null,
   busy: false,
   epoch: 0,
   analysisId: 0,
@@ -235,7 +236,7 @@ function renderStatus() {
   if (v.phase === "playing") {
     if (v.turn !== HUMAN) s = t("thinking", { seat: seatName(v.turn) });
     else if (v.legal.length === 1 && v.legal[0].move === "draw") s = t("mustDraw");
-    else if (v.legal.length === 1 && v.legal[0].move === "pass") s = t("mustPass");
+    else if (v.legal.length === 1 && v.legal[0].move === "pass") s = t(isTwo() ? "mustPass2v2" : "mustPass"); // 2v2 has no boneyard
     else if (app.selected && legalFor(app.selected).length > 1) s = t("chooseEnd");
     else if (v.line.length === 0) s = t("yourLead");
     else s = t("yourTurn");
@@ -357,8 +358,7 @@ async function applyMove(move) {
   if (!res.ok) { $("status").textContent = res.error; return; }
   app.record = res.body;
   app.selected = null;
-  app.hint = null;
-  $("hint-out").textContent = "";
+  clearHint();
   await refresh();
 }
 
@@ -388,16 +388,34 @@ async function hint() {
   if (v.phase !== "playing" || v.turn !== HUMAN) { $("hint-out").textContent = t("hintWait"); return; }
   const record = app.record;
   $("hint").disabled = true;
-  $("hint-out").innerHTML = `<span class="thinking-line">${esc(t("hintThinking"))}<span class="thinking" aria-hidden="true"><i></i><i></i><i></i></span></span>`;
+  app.hintReply = "thinking";
+  renderHint();
   const res = await app.engine.request(`engine ${botSeed()}`, record);
   // A move made while the engine thought makes this answer stale.
   if (record !== app.record) return;
+  if (!res.ok) { clearHint(); render(); $("hint-out").textContent = res.error; return; }
+  app.hintReply = JSON.parse(res.body);
+  const top = app.hintReply.moves[0];
+  app.hint = v.legal.find((x) => x.move === top.move) || top;
+  renderHint();
   render();
-  if (!res.ok) { $("hint-out").textContent = res.error; return; }
-  const a = JSON.parse(res.body);
-  const top = a.moves[0];
-  const m = v.legal.find((x) => x.move === top.move) || top;
-  app.hint = m;
+}
+
+function clearHint() {
+  app.hint = null;
+  app.hintReply = null;
+  $("hint-out").textContent = "";
+}
+
+// Draws app.hintReply: "thinking" or the engine's answer. The language button
+// draws it again.
+function renderHint() {
+  const a = app.hintReply;
+  if (a === "thinking") {
+    $("hint-out").innerHTML = `<span class="thinking-line">${esc(t("hintThinking"))}<span class="thinking" aria-hidden="true"><i></i><i></i><i></i></span></span>`;
+    return;
+  }
+  const m = app.hint;
   const fmt = (x) => (x > 0 ? `+${x.toFixed(1)}` : x.toFixed(1));
   let choice;
   if (m.tile) choice = m.end === "lead" ? t("hintLead", { tile: chip(m.tile, 14) }) : t("hintPlay", { tile: chip(m.tile, 14), end: esc(t(m.end)) });
@@ -416,7 +434,6 @@ async function hint() {
   $("hint-out").innerHTML = `<span class="hint-choice">${choice}</span>${a.moves.length < 2 ? "" : `${list}
     <span class="small muted">${esc(t("hintExpected"))} ${esc(t("hintSamples", { worlds: a.worlds }))}</span>
     ${a.capped > 0 ? `<span class="small muted">${esc(t("capped"))}</span>` : ""}`}`;
-  render();
 }
 
 function showRoundEnd() {
@@ -469,9 +486,8 @@ async function undo() {
     removed = last.seat === HUMAN;
   }
   app.selected = null;
-  app.hint = null;
+  clearHint();
   app.seenHistory = app.view.history.length;
-  $("hint-out").textContent = "";
   if ($("round-dialog").open) $("round-dialog").close();
   await refresh();
 }
@@ -487,8 +503,7 @@ async function startGame(settings) {
   app.view = null;
   app.seenHistory = 0;
   app.selected = null;
-  app.hint = null;
-  $("hint-out").textContent = "";
+  clearHint();
   if ($("round-dialog").open) $("round-dialog").close();
   await refresh();
 }
@@ -528,6 +543,7 @@ async function main() {
     applyI18n();
     render();
     renderAnalysis();
+    if (app.hintReply) renderHint();
     if ($("round-dialog").open) showRoundEnd();
   });
   $("theme").addEventListener("click", () => {
